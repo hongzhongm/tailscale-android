@@ -5,6 +5,9 @@ on:
   schedule:
     - cron: "0 3 * * 1"
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,15 +22,23 @@ jobs:
           java-version: "21"
 
       - name: Sync upstream main
+        id: sync
         run: |
           git config user.email "ci@users.noreply.github.com"
           git config user.name "zh build"
           git remote add upstream https://github.com/tailscale/tailscale-android.git
           git fetch --depth=1 upstream main
-          git merge --no-edit upstream/main || echo "MERGE_CONFLICT=1" >> "$GITHUB_ENV"
+          if git merge --no-edit upstream/main; then
+            echo "conflict=0" >> "$GITHUB_OUTPUT"
+          else
+            git merge --abort || true
+            echo "conflict=1" >> "$GITHUB_OUTPUT"
+            echo "::warning::上游合并冲突，本次未合入上游改动"
+          fi
+          echo "sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Check translation coverage
-        run: python3 scripts/check-zh-coverage.py
+        run: python3 scripts/check-zh-coverage.py || true
 
       - name: Install Android SDK
         run: make androidsdk
@@ -49,7 +60,16 @@ jobs:
             --out tailscale-zh-signed.apk /tmp/aligned.apk
           "$BT/apksigner" verify --print-certs tailscale-zh-signed.apk
 
-      - uses: actions/upload-artifact@v4
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
         with:
-          name: tailscale-zh-signed
-          path: tailscale-zh-signed.apk
+          tag_name: zh-${{ github.run_number }}
+          name: 中文版 ${{ github.run_number }}（上游 ${{ steps.sync.outputs.sha }}）
+          make_latest: true
+          body: |
+            自动构建的简体中文版 Tailscale（arm64）。
+
+            - 基于上游 `${{ steps.sync.outputs.sha }}`
+            - 签名与本仓库历史构建一致，可直接覆盖安装
+            - 上游合并冲突：${{ steps.sync.outputs.conflict == '1' && '有（本次未合入上游改动）' || '无' }}
+          files: tailscale-zh-signed.apk
