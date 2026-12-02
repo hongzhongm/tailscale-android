@@ -27,17 +27,7 @@ jobs:
           git merge --no-edit upstream/main || echo "MERGE_CONFLICT=1" >> "$GITHUB_ENV"
 
       - name: Check translation coverage
-        run: |
-          python3 - <<'PY'
-          import xml.etree.ElementTree as ET
-          en = {s.get("name") for s in ET.parse("android/src/main/res/values/strings.xml").getroot().findall("string") if s.get("translatable") != "false"}
-          zh = {s.get("name") for s in ET.parse("android/src/main/res/values-zh-rCN/strings.xml").getroot().findall("string")}
-          missing = sorted(en - zh)
-          if missing:
-              print("缺少译文 %d 条: %s" % (len(missing), ", ".join(missing[:30])))
-          else:
-              print("译文完整: %d / %d" % (len(zh), len(en)))
-          PY
+        run: python3 scripts/check-zh-coverage.py
 
       - name: Install Android SDK
         run: make androidsdk
